@@ -11,26 +11,8 @@ permissions:
 
 jobs:
   quality-gate:
-    name: Monorepo Quality Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Bun Runtime
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install Monorepo Dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck All Packages
-        run: bun run typecheck
-
-      - name: Run Test Suites
-        run: bun run test
+    name: Reuse CI Quality Checks
+    uses: ./.github/workflows/ci.yaml
 
   deploy-render:
     name: Deploy to Render Showcase

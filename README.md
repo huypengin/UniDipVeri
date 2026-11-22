@@ -194,6 +194,14 @@ A verifier demonstration showcase that proxies [walt.id](https://walt.id)'s off-
 | **Docker or Podman** | Container path — running the complete stack via Docker Compose (no Nix needed) | [docker.com](https://docs.docker.com/get-docker/) or [podman.io](https://podman.io/getting-started/installation) |
 | **[Bun](https://bun.sh/)** (≥ 1.1) | Manual path — running the issuer and playground directly on host | [bun.sh](https://bun.sh/) |
 
+## Live Demo
+
+> [!NOTE]
+> The hosted demo uses a free tier and may experience cold-start delays, brief restarts, or temporary unavailability if usage limits are hit. For infrastructure details, check the [deployment README](./deploy/README.md).
+
+- [Issuer Portal](https://unidipveri-demo.onrender.com/issuer/)
+- [Verifier Playground](https://unidipveri-demo.onrender.com/playground/)
+
 ### Option A: `devenv up` (Nix-based Local Development)
 
 One command provisions everything: Caddy reverse proxy, the issuer, the playground showcase, the walt.id verifier container, and a single public Cloudflare tunnel. Mobile wallets can reach the issuer over HTTPS immediately.
