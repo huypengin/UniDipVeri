@@ -40,7 +40,7 @@ Wallet compatibility was evaluated by scanning a credential offer and checking w
 
 | Wallet | Version | Credential Receipt | Credential Verification (walt.id) |
 | :--- | :--- | :--- | :--- |
-| Paradym Wallet | 1.23.0 | Yes | Yes |
+| Paradym Wallet | 1.24.0 | Yes | Yes |
 | Sphereon Wallet | 0.9.0 | Yes | No (SIOPv2 `response_uri` / `client_id` mismatch) |
 | Lissi ID-Wallet | 3.3.0 | Yes | No (QR code not recognized) |
 
