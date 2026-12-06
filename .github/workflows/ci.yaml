@@ -54,3 +54,6 @@ jobs:
 
       - name: Test
         run: devenv shell bun run test
+
+      - name: Test graduation disclosure across issuer and Playground
+        run: devenv shell bun run test:graduation-playground

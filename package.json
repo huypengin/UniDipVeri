@@ -11,6 +11,7 @@
     "dev:playground": "bun --filter @unidipveri/playground dev",
     "typecheck": "bun --filter \"*\" typecheck",
     "test": "bun --filter \"*\" test",
+    "test:graduation-playground": "cd apps/issuer && bun test ../../scripts/graduation-playground.test.ts",
     "test:interop": "bun run scripts/issuer-verifier.interop.test.ts",
     "benchmark": "bun run scripts/benchmark.ts",
     "keygen": "bun run scripts/generate-key.ts"
