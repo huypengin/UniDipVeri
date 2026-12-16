@@ -4,6 +4,7 @@ export * from "./schema/validator.js";
 export * from "./schema/loader.js";
 export * from "./schema/vct.js";
 export * from "./schema/csv-parser.js";
+export * from "./schema/record-validator.js";
 
 // Configuration module
 export * from "./config/config.js";

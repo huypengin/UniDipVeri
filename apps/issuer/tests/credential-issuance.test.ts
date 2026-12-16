@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from "bun:test";
 import { join } from "node:path";
 import * as jose from "jose";
+import comparisonRecord from "../../../packages/core/tests/fixtures/graduation-comparison-record.json";
 import {
   loadSchemaFromFile,
   decodeDisclosure,
@@ -90,19 +91,22 @@ describe("OID4VCI Credential Issuance & Revocation End-to-End Suite", () => {
     return jwt;
   }
 
-  it("completes full lifecycle from credential offer to issuance and status verification", async () => {
+  it("redeems the validated lookup snapshot even if the repository changes before issuance", async () => {
+    studentRecordsService.registerStudentRecord(comparisonRecord);
     // 1. Create Credential Offer
     const offerRes = await app(
       new Request("https://issuer.university.edu/credential-offer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentId: "STU-2026-FINAL",
+          studentId: comparisonRecord.studentId,
           credential_configuration_id: "graduation_record_sd_jwt_vc",
         }),
       })
     );
     expect(offerRes.status).toBe(200);
+    expect(sessionManager.preAuthCodeCount).toBe(1);
+    studentRecordsService.registerStudentRecord({ ...comparisonRecord, fullName: "Updated Synthetic Graduate" });
     const offerData = (await offerRes.json()) as any;
     const preAuthCode =
       offerData.credential_offer.grants[
@@ -171,6 +175,8 @@ describe("OID4VCI Credential Issuance & Revocation End-to-End Suite", () => {
 
     expect(payload.iss).toBe(mockConfig.issuerDid);
     expect(payload.vct).toBe(resolveVct("/types/graduation-record/v1", mockConfig.vctBaseUrl));
+    expect(payload.studentId).toBe(comparisonRecord.studentId);
+    expect(payload.fullName).toBe(comparisonRecord.fullName);
 
     // Confirm cnf.jwk matches holder key
     const holderPublicJwk = await jose.exportJWK(holderKeyPair.publicKey);
@@ -295,13 +301,15 @@ describe("OID4VCI Credential Issuance & Revocation End-to-End Suite", () => {
       })
     );
     expect(credRes.status).toBe(200);
-    const { credential } = (await credRes.json()) as any;
+    const { credential } = (await credRes.json()) as { credential: string };
+    const [jwt, ...disclosureParts] = credential.split("~");
+    const issuerKey = await jose.importJWK(keyContext.publicKeyJwk, mockConfig.signingAlgorithm);
+    const { payload } = await jose.jwtVerify(jwt, issuerKey);
+    expect(payload.studentId).toBe("STU-AI-01");
+    expect(payload.cnf).toMatchObject({ jwk: await jose.exportJWK(holderKeyPair.publicKey) });
 
     // Decode disclosures and check custom claims
-    const disclosures = (credential as string)
-      .split("~")
-      .slice(1, -1)
-      .map((d) => decodeDisclosure(d));
+    const disclosures = disclosureParts.slice(0, -1).map((d) => decodeDisclosure(d));
 
     const foundHonours = disclosures.find((d) => d.key === "honours");
     expect(foundHonours).toBeDefined();
@@ -1356,7 +1364,7 @@ describe("OID4VCI Credential Issuance & Revocation End-to-End Suite", () => {
     it("allows issuance when using fresh standalone nonce from no-bearer POST /nonce after session nonce expired", async () => {
       // 1. Offer + Token
       const offerRes = await app(
-        new Request("https://issuer.university.edu/credential-offer?studentId=STU-INDEP-NONCE", {
+        new Request("https://issuer.university.edu/credential-offer?studentId=STU-MINIMAL", {
           method: "GET",
         })
       );
@@ -1421,7 +1429,7 @@ describe("OID4VCI Credential Issuance & Revocation End-to-End Suite", () => {
     it("handles two concurrent POST /credential requests by issuing exactly one credential and allocating one status index", async () => {
       // 1. Offer + Token
       const offerRes = await app(
-        new Request("https://issuer.university.edu/credential-offer?studentId=STU-RACE-TEST", {
+        new Request("https://issuer.university.edu/credential-offer?studentId=STU-MINIMAL", {
           method: "GET",
         })
       );

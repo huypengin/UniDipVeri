@@ -308,7 +308,7 @@ export async function handleCredentialRequest(
   const effectiveIssuer = getEffectiveIssuer(config);
   const debugLogBody = process.env.DEBUG_LOG_CREDENTIAL_REQUEST_BODY === "true";
 
-  let verifiedProof;
+  let verifiedProof: Awaited<ReturnType<typeof verifyHolderProof>>;
   try {
     const validAudiences = [
       effectiveIssuer,
@@ -401,11 +401,9 @@ export async function handleCredentialRequest(
   const activeSession = rotation.session ?? session;
 
   // 7. Resolve Academic Claims
-  let rawClaims: Record<string, unknown>;
-  if (activeSession.claims && Object.keys(activeSession.claims).length > 0) {
-    rawClaims = activeSession.claims;
-  } else {
-    rawClaims = studentRecordsService.getStudentRecord(activeSession.studentId);
+  const rawClaims = activeSession.claims ?? studentRecordsService.getStudentRecord(activeSession.studentId);
+  if (rawClaims === undefined) {
+    return Response.json({ error: "invalid_credential_request", error_description: "No academic record for this session" }, { status: 400 });
   }
 
   // 8. Allocate Status List Revocation Index (Tracked for Single Issuance)

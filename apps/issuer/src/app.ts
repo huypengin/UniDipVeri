@@ -87,7 +87,10 @@ export function createApp(
       const startMs = performance.now();
       const userAgent = req.headers.get("user-agent") || "unknown";
 
-      if (pathname !== "/health") {
+      if (pathname === "/credential-offer") {
+        // The offer query may contain the student identifier and transaction PIN.
+        writeIssuerLog(`[UniDipVeri] --> ${method} ${pathname}`);
+      } else if (pathname !== "/health") {
         writeIssuerLog(`[UniDipVeri] --> ${method} ${pathname}${url.search ? url.search : ""} (Agent: ${userAgent})`);
       }
 
@@ -220,7 +223,7 @@ export function createApp(
         pathname === "/credential-offer"
       ) {
         return respond(
-          handleOfferRequest(req, config, sessionManager, schemaConfig)
+          handleOfferRequest(req, config, sessionManager, schemaConfig, studentRecordsService)
         );
       }
 

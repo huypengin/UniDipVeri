@@ -162,12 +162,10 @@ describe("Issuer Restart Persistence (Key Retention & Status List Durability)", 
         };
       }
 
-      // Issue Credential 1 (studentId: STU-1) -> Expect index 0
-      const cred1 = await issueCredential(baseUrl1, "STU-2026-PERSIST-1");
+      const cred1 = await issueCredential(baseUrl1, "STU-2026-FINAL");
       expect(cred1.statusIndex).toBe(0);
 
-      // Issue Credential 2 (studentId: STU-2) -> Expect index 1
-      const cred2 = await issueCredential(baseUrl1, "STU-2026-PERSIST-2");
+      const cred2 = await issueCredential(baseUrl1, "STU-2026-0002");
       expect(cred2.statusIndex).toBe(1);
 
       // Revoke Credential 1 via Admin API
@@ -244,7 +242,7 @@ describe("Issuer Restart Persistence (Key Retention & Status List Durability)", 
         expect(decompressAndGetBit(statusListObj2.lst, 1)).toBe(0); // bit 1 retained active
 
         // Issue Credential 3 on Server 2: must allocate index 2 (no collision with index 0 or 1)
-        const cred3 = await issueCredential(baseUrl2, "STU-2026-PERSIST-3");
+        const cred3 = await issueCredential(baseUrl2, "STU-MINIMAL");
         expect(cred3.statusIndex).toBe(2);
         expect(runtime2.statusListService.allocatedCount).toBe(3);
 

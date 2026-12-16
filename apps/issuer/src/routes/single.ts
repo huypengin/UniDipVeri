@@ -348,7 +348,7 @@ export function renderSingleHtml(
       <span class="preset-label">Quick Presets:</span>
       <button type="button" class="preset-btn" onclick="applyPreset('STU-2026-FINAL')">&#127891; Honors CS Graduate (GPA 3.92)</button>
       <button type="button" class="preset-btn" onclick="applyPreset('STU-2026-0002')">&#128220; Standard Graduate (GPA 3.25)</button>
-      <button type="button" class="preset-btn" onclick="applyMinimalPreset()">&#9889; Minimal Claims</button>
+      <button type="button" class="preset-btn" onclick="applyPreset('STU-MINIMAL')">&#9889; Minimal Claims</button>
       <button type="button" class="preset-btn preset-btn-clear" onclick="clearForm()">&#128465; Blank Form</button>
     </div>
 
@@ -596,30 +596,6 @@ export function renderSingleHtml(
       if (record) {
         populateFormFromRecord(record);
       }
-    }
-
-    function applyMinimalPreset() {
-      const minimalRecord = {
-        studentId: 'STU-MINIMAL',
-        fullName: 'Alex Doe',
-        dateOfBirth: '2003-01-01',
-        papers: {
-          diploma: {
-            degreeName: 'Bachelor of Science',
-            degreeType: 'Bachelor of Science',
-            programName: 'Undergraduate Program',
-            major: 'Computer Science',
-            graduationDate: '2026-06-30'
-          },
-          transcript: {
-            transcriptId: 'TR-STU-MINIMAL',
-            courses: [
-              { code: 'CS101', title: 'Intro to Computer Science', credits: 3, grade: 3.5, letterGrade: 'B+' }
-            ]
-          }
-        }
-      };
-      populateFormFromRecord(minimalRecord);
     }
 
     function clearForm() {
