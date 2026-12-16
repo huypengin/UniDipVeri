@@ -146,51 +146,27 @@ export const PRELOADED_STUDENT_RECORDS: Record<string, StudentAcademicRecord> = 
       },
     },
   },
-};
-
-/**
- * Generates a synthetic academic record for arbitrary student IDs.
- * Used as a fallback when issuing credentials for non-preloaded demo IDs.
- */
-export function generateStudentRecord(studentId: string): StudentAcademicRecord {
-  const sanitizedId = studentId.trim();
-  return {
-    studentId: sanitizedId,
-    fullName: `Student ${sanitizedId}`,
+  "STU-MINIMAL": {
+    studentId: "STU-MINIMAL",
+    fullName: "Alex Doe",
     dateOfBirth: "2003-01-01",
-    nationalId: "001000000000",
     papers: {
       diploma: {
-        degreeName: "Bachelor of Science in Computer Science",
+        degreeName: "Bachelor of Science",
         degreeType: "Bachelor of Science",
-        programName: "Computer Science Program",
+        programName: "Undergraduate Program",
         major: "Computer Science",
         graduationDate: "2026-06-30",
       },
       transcript: {
-        transcriptId: `TR-${sanitizedId}`,
-        cumulativeGPA: 3.5,
-        totalCredits: 130,
+        transcriptId: "TR-STU-MINIMAL",
         courses: [
-          {
-            code: "CS101",
-            title: "Introduction to Computer Science",
-            credits: 3,
-            grade: 3.7,
-            letterGrade: "A-",
-          },
-          {
-            code: "CS201",
-            title: "Data Structures",
-            credits: 4,
-            grade: 3.5,
-            letterGrade: "B+",
-          },
+          { code: "CS101", title: "Intro to Computer Science", credits: 3, grade: 3.5, letterGrade: "B+" },
         ],
       },
     },
-  };
-}
+  },
+};
 
 /**
  * Service managing student academic records for the university academic records office.
@@ -202,17 +178,10 @@ export class StudentRecordService {
     this.records = new Map(Object.entries(initialRecords));
   }
 
-  /**
-   * Retrieves an academic record by student identifier.
-   * If not explicitly registered, generates a fallback synthetic record.
-   */
-  getStudentRecord(studentId: string): StudentAcademicRecord {
-    const trimmedId = studentId.trim();
-    const existing = this.records.get(trimmedId);
-    if (existing) {
-      return structuredClone(existing);
-    }
-    return generateStudentRecord(trimmedId);
+  /** Retrieve a detached registered record, or undefined for an unknown ID. */
+  getStudentRecord(studentId: string): StudentAcademicRecord | undefined {
+    const existing = this.records.get(studentId.trim());
+    return existing === undefined ? undefined : structuredClone(existing);
   }
 
   /**

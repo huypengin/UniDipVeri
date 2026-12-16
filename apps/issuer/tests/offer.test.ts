@@ -1,15 +1,25 @@
 import { describe, expect, it, beforeEach } from "bun:test";
 import { join } from "node:path";
-import { loadSchemaFromFile } from "@unidipveri/core";
+import { loadSchemaFromFile, parseSchemaYaml } from "@unidipveri/core";
+import record from "../../../packages/core/tests/fixtures/graduation-comparison-record.json";
 import { SessionManager } from "../src/services/session-manager.js";
 import { handleOfferRequest, type CredentialOfferResponse } from "../src/routes/offer.js";
 import { deriveCredentialConfigurationId } from "../src/services/claims-metadata.js";
+import { StudentRecordService } from "../src/services/student-records.js";
 import type { IssuerConfig } from "../src/config.js";
 
 const FIXTURE_SCHEMA_PATH = join(
   import.meta.dir,
   "../../../schemas/graduation-record.v1.yaml"
 );
+
+function jsonOffer(body: unknown): Request {
+  return new Request("https://issuer.university.edu/credential-offer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
 
 describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
   let sessionManager: SessionManager;
@@ -33,9 +43,20 @@ describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
     schemaConfig = await loadSchemaFromFile(FIXTURE_SCHEMA_PATH);
   });
 
+  async function expectRejection(res: Response, path: string, sensitiveValue?: string) {
+    expect(res.status).toBe(400);
+    expect(sessionManager.preAuthCodeCount).toBe(0);
+    const body = (await res.json()) as { error: string; error_description: string };
+    expect(body.error).toBe("invalid_request");
+    expect(body.error_description).toContain(path);
+    expect(body).not.toHaveProperty("credential_offer");
+    expect(body).not.toHaveProperty("credential_offer_uri");
+    if (sensitiveValue !== undefined) expect(JSON.stringify(body)).not.toContain(sensitiveValue);
+  }
+
   describe("GET /credential-offer", () => {
     it("generates a compliant credential offer for valid studentId", async () => {
-      const req = new Request("http://localhost:3000/credential-offer?studentId=STU-2026-8899", {
+      const req = new Request("http://localhost:3000/credential-offer?studentId=STU-MINIMAL", {
         headers: {
           Host: "evil-attacker.com", // Verify Host header spoofing immunity
         },
@@ -73,9 +94,32 @@ describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
       expect(sessionManager.preAuthCodeCount).toBe(1);
     });
 
+    it("rejects unknown student IDs without creating a synthetic record or offer", async () => {
+      const studentId = "SYNTHETIC-UNREGISTERED";
+      const repository = new StudentRecordService({});
+      const req = new Request(`https://issuer.university.edu/credential-offer?studentId=${studentId}`);
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig, repository);
+      await expectRejection(res, "No registered record", studentId);
+      expect(repository.hasStudentRecord(studentId)).toBe(false);
+    });
+
+    it("rejects a registered preset if it lacks required fields of the active profile", async () => {
+      const v2 = await loadSchemaFromFile(join(import.meta.dir, "../../../schemas/graduation-record.v2.yaml"));
+      const req = new Request("https://issuer.university.edu/credential-offer?studentId=STU-MINIMAL");
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, v2);
+      await expectRejection(res, "papers.transcript.courses[0].gradeIn4.0");
+    });
+
+    it("rejects an invalid record returned by the repository before allocating a session", async () => {
+      const repository = { getStudentRecord: () => ({ ...record, fullName: " " }) };
+      const req = new Request(`https://issuer.university.edu/credential-offer?studentId=${record.studentId}`);
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig, repository);
+      await expectRejection(res, "fullName");
+    });
+
     it("generates credential offer with transaction code (tx_code) metadata when PIN requested", async () => {
       const req = new Request(
-        "http://localhost:3000/credential-offer?studentId=STU-2026-8899&tx_code=1234"
+        "http://localhost:3000/credential-offer?studentId=STU-MINIMAL&tx_code=1234"
       );
 
       const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig);
@@ -129,7 +173,7 @@ describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
       };
 
       const req = new Request(
-        "http://localhost:3000/credential-offer?studentId=STU-1&credential_configuration_id=graduation_record_sd_jwt_vc_legacy"
+        "http://localhost:3000/credential-offer?studentId=STU-MINIMAL&credential_configuration_id=graduation_record_sd_jwt_vc_legacy"
       );
       const res = await handleOfferRequest(req, legacyEnabledConfig, sessionManager, schemaConfig);
 
@@ -142,12 +186,95 @@ describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
   });
 
   describe("POST /credential-offer", () => {
+    it("rejects a record missing its required diploma major without creating a session", async () => {
+      const incomplete = structuredClone(record);
+      Reflect.deleteProperty(incomplete.papers.diploma, "major");
+      const req = jsonOffer({ studentId: record.studentId, claims: incomplete });
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig);
+      await expectRejection(res, "papers.diploma.major");
+    });
+
+    it("creates one pending session for valid submitted claims without a lookup", async () => {
+      let lookups = 0;
+      const repository = { getStudentRecord: () => { lookups++; return record; } };
+      const req = jsonOffer({ studentId: record.studentId, claims: record });
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig, repository);
+      expect(res.status).toBe(200);
+      expect(sessionManager.preAuthCodeCount).toBe(1);
+      expect(lookups).toBe(0);
+    });
+
+    for (const [label, claims] of [["null", null], ["an array", []], ["a scalar", "value"], ["an empty object", {}]] as const) {
+      it(`rejects ${label} as submitted claims instead of looking up a record`, async () => {
+        let lookups = 0;
+        const repository = { getStudentRecord: () => { lookups++; return record; } };
+        const req = jsonOffer({ studentId: record.studentId, claims });
+        const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig, repository);
+        await expectRejection(res, 'Field "claims"');
+        expect(lookups).toBe(0);
+      });
+    }
+
+    it("rejects a wrong nested course type without echoing the submitted value", async () => {
+      const invalidGrade = "937";
+      const invalid = structuredClone(record);
+      Object.assign(invalid.papers.transcript.courses[0], { grade: invalidGrade });
+      const req = jsonOffer({ studentId: record.studentId, claims: invalid });
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig);
+      await expectRejection(res, "papers.transcript.courses[0].grade", invalidGrade);
+    });
+
+    it("rejects an impossible calendar date before allocating a session", async () => {
+      const impossibleDate = "2026-02-30";
+      const invalid = structuredClone(record);
+      invalid.papers.diploma.graduationDate = impossibleDate;
+      const req = jsonOffer({ studentId: record.studentId, claims: invalid });
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig);
+      await expectRejection(res, "papers.diploma.graduationDate", impossibleDate);
+    });
+
+    it("rejects a record whose studentId differs from the request", async () => {
+      const req = jsonOffer({ studentId: "OTHER-STUDENT", claims: record });
+      const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig);
+      await expectRejection(res, "studentId", record.studentId);
+    });
+
+    it("validates against an alternate active profile without graduation fields", async () => {
+      const customSchema = parseSchemaYaml(`
+name: Completion
+vctPath: /types/completion/v1
+description: Synthetic alternative credential
+claims:
+  completed:
+    type: boolean
+    required: true
+    sd: always_disclosed
+`);
+      const request = (completed: boolean | string) => jsonOffer({ studentId: record.studentId, claims: { completed } });
+      const invalid = await handleOfferRequest(request("true"), mockConfig, sessionManager, customSchema);
+      await expectRejection(invalid, "completed");
+      const valid = await handleOfferRequest(request(false), mockConfig, sessionManager, customSchema);
+      expect(valid.status).toBe(200);
+      expect(sessionManager.preAuthCodeCount).toBe(1);
+    });
+    it("rejects unknown IDs in JSON and form requests without explicit claims", async () => {
+      const studentId = "SYNTHETIC-UNREGISTERED";
+      const form = new Request("https://issuer.university.edu/credential-offer", {
+        method: "POST",
+        body: new URLSearchParams({ studentId }),
+      });
+      for (const req of [jsonOffer({ studentId }), form]) {
+        const res = await handleOfferRequest(req, mockConfig, sessionManager, schemaConfig);
+        await expectRejection(res, "No registered record", studentId);
+      }
+    });
+
     it("handles POST request with application/json body", async () => {
       const req = new Request("http://localhost:3000/credential-offer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentId: "STU-POST-JSON",
+          studentId: "STU-MINIMAL",
           tx_code: "5678",
         }),
       });
@@ -164,7 +291,7 @@ describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
 
     it("handles POST request with application/x-www-form-urlencoded body", async () => {
       const params = new URLSearchParams();
-      params.set("studentId", "STU-POST-FORM");
+      params.set("studentId", "STU-MINIMAL");
 
       const req = new Request("http://localhost:3000/credential-offer", {
         method: "POST",
@@ -198,7 +325,7 @@ describe("Credential Offer Endpoint (OpenID4VCI 1.0 Final)", () => {
         "../../../schemas/show-all-policy.yaml"
       );
       const customSchema = await loadSchemaFromFile(showAllSchemaPath);
-      const req = new Request("http://localhost:3000/credential-offer?studentId=STU-SHOW-ALL");
+      const req = new Request("http://localhost:3000/credential-offer?studentId=STU-MINIMAL");
 
       const res = await handleOfferRequest(req, mockConfig, sessionManager, customSchema);
       expect(res.status).toBe(200);

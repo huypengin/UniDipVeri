@@ -138,7 +138,7 @@ describe("End-to-End Authorization & Security Flow", () => {
       // 1. Generate offer
       const offerRes = await app(
         new Request(
-          "https://issuer.university.edu/credential-offer?studentId=STU-REPLAY-1",
+          "https://issuer.university.edu/credential-offer?studentId=STU-MINIMAL",
           { method: "GET" }
         )
       );
@@ -208,7 +208,7 @@ describe("End-to-End Authorization & Security Flow", () => {
     }
 
     it("rejects token exchange when required tx_code is missing", async () => {
-      const code = await requestOfferWithPin("STU-PIN-01", "948205");
+      const code = await requestOfferWithPin("STU-MINIMAL", "948205");
 
       const params = new URLSearchParams();
       params.set(
@@ -230,7 +230,7 @@ describe("End-to-End Authorization & Security Flow", () => {
     });
 
     it("rejects token exchange when tx_code is incorrect", async () => {
-      const code = await requestOfferWithPin("STU-PIN-02", "948205");
+      const code = await requestOfferWithPin("STU-MINIMAL", "948205");
 
       const params = new URLSearchParams();
       params.set(
@@ -253,7 +253,7 @@ describe("End-to-End Authorization & Security Flow", () => {
     });
 
     it("succeeds token exchange when valid tx_code is supplied", async () => {
-      const code = await requestOfferWithPin("STU-PIN-03", "948205");
+      const code = await requestOfferWithPin("STU-MINIMAL", "948205");
 
       const params = new URLSearchParams();
       params.set(

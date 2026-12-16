@@ -3,6 +3,7 @@ import type { CredentialTypeConfig } from "@unidipveri/core";
 import { loadSchemaFromFile } from "@unidipveri/core";
 import { join } from "node:path";
 import { loadIssuerConfig } from "../src/config.js";
+import { PRELOADED_STUDENT_RECORDS } from "../src/services/student-records.js";
 import {
   formatClaimLabel,
   getStyleCss,
@@ -25,6 +26,13 @@ const testConfig = loadIssuerConfig({
 });
 
 describe("Single Issuer Portal Dynamic Schema Rendering", () => {
+  it("loads the Minimal Claims preset from the shared student records", () => {
+    const html = renderSingleHtml(testConfig, graduationSchema);
+    expect(html).toContain(`onclick="applyPreset('STU-MINIMAL')"`);
+    expect(html).toContain(`const PRELOADED = ${JSON.stringify(PRELOADED_STUDENT_RECORDS)};`);
+    expect(html).not.toContain("applyMinimalPreset");
+  });
+
   it("renders dynamic form controls for all root and nested claims in the schema", () => {
     const html = renderSingleHtml(testConfig, graduationSchema);
 

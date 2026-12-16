@@ -297,7 +297,7 @@ describe("Issuer Application Dispatcher, Routing & Server", () => {
     it("serves live /credential-offer and /token routes, and enforces authorization on /credential", async () => {
       const resOffer = await app(
         new Request(
-          "https://issuer.university.edu/credential-offer?studentId=student-123",
+          "https://issuer.university.edu/credential-offer?studentId=STU-MINIMAL",
           { method: "GET" }
         )
       );

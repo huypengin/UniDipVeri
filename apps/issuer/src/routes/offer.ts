@@ -1,8 +1,9 @@
-import type { CredentialTypeConfig } from "@unidipveri/core";
+import { validateTypedRecord, type CredentialTypeConfig } from "@unidipveri/core";
 import type { IssuerConfig } from "../config.js";
 import type { SessionManager } from "../services/session-manager.js";
 import { writeIssuerLog } from "../services/logger.js";
 import { deriveCredentialConfigurationId } from "../services/claims-metadata.js";
+import { StudentRecordService } from "../services/student-records.js";
 
 /**
  * OpenID4VCI 1.0 Final Credential Offer parameters.
@@ -31,6 +32,10 @@ export interface CredentialOfferResponse {
   expires_in: number;
 }
 
+function invalidRecord(errorDescription: string): Response {
+  return Response.json({ error: "invalid_request", error_description: errorDescription }, { status: 400 });
+}
+
 /**
  * Handles GET and POST requests for /credential-offer.
  *
@@ -39,19 +44,21 @@ export interface CredentialOfferResponse {
  * @param req Incoming HTTP Request
  * @param config Validated IssuerConfig (source of truth for base URLs)
  * @param sessionManager SessionManager instance tracking pre-authorized codes
- * @param _schemaConfig Validated CredentialTypeConfig
+ * @param schemaConfig Validated CredentialTypeConfig
+ * @param studentRecordsService Repository used for requests without submitted claims
  * @returns HTTP Response with Credential Offer JSON and custom URI
  */
 export async function handleOfferRequest(
   req: Request,
   config: IssuerConfig,
   sessionManager: SessionManager,
-  schemaConfig: CredentialTypeConfig
+  schemaConfig: CredentialTypeConfig,
+  studentRecordsService: Pick<StudentRecordService, "getStudentRecord"> = new StudentRecordService(),
 ): Promise<Response> {
   let studentId: string | null = null;
   let credentialConfigurationId: string | null = null;
   let txCode: string | undefined = undefined;
-  let claims: Record<string, unknown> | undefined = undefined;
+  let submittedClaims: Record<string, unknown> | undefined;
 
   const url = new URL(req.url);
 
@@ -78,12 +85,12 @@ export async function handleOfferRequest(
         } else if (typeof body.txCode === "string") {
           txCode = body.txCode;
         }
-        if (
-          body.claims &&
-          typeof body.claims === "object" &&
-          !Array.isArray(body.claims)
-        ) {
-          claims = body.claims as Record<string, unknown>;
+        if (Object.hasOwn(body, "claims")) {
+          const claims = body.claims;
+          if (claims === null || typeof claims !== "object" || Array.isArray(claims) || Object.keys(claims).length === 0) {
+            return invalidRecord('Field "claims" must be a non-empty object');
+          }
+          submittedClaims = claims as Record<string, unknown>;
         }
       } catch {
         return Response.json(
@@ -162,18 +169,27 @@ export async function handleOfferRequest(
     return Response.json(
       {
         error: "invalid_request",
-        error_description: `Unsupported credential_configuration_id '${targetConfigId}'`,
+        error_description: "Unsupported credential_configuration_id",
       },
       { status: 400 }
     );
   }
 
-  // Create pre-authorized code session
+  const subjectId = studentId.trim();
+  const claims = submittedClaims ?? studentRecordsService.getStudentRecord(subjectId);
+  if (claims === undefined) return invalidRecord("No registered record for the supplied studentId");
+  const validated = validateTypedRecord(claims, schemaConfig, { allowExtraFields: submittedClaims === undefined });
+  if (!validated.valid) return invalidRecord(validated.error);
+  if (Object.hasOwn(validated.value, "studentId") && validated.value.studentId !== subjectId) {
+    return invalidRecord('Field "studentId" must match the request studentId');
+  }
+
+  // Bind the validated snapshot before generating an offer.
   const session = sessionManager.createPreAuthorizedCode({
-    studentId: studentId.trim(),
+    studentId: subjectId,
     credentialConfigurationId: targetConfigId,
     txCode: txCode?.trim(),
-    claims,
+    claims: validated.value,
   });
 
   // Construct OpenID4VCI 1.0 Final Credential Offer structure
@@ -210,7 +226,7 @@ export async function handleOfferRequest(
   };
 
   writeIssuerLog(
-    `[Offer Endpoint ✅] Generated credential offer: studentId="${studentId}", config="${targetConfigId}", code=${session.code.slice(0, 10)}... (PIN: ${session.txCode ?? "none"})`
+    `[Offer Endpoint ✅] Generated credential offer for configuration "${targetConfigId}"`
   );
 
   return Response.json(responseBody, {
