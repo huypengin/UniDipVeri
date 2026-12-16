@@ -1,6 +1,45 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { parseSchemaYaml, loadSchemaFromFile } from "../src/schema/loader.js";
+import { transformClaims } from "../src/sd-jwt/transform.js";
+import record from "./fixtures/graduation-comparison-record.json";
+import { DIPLOMA_COMPARISON_FIELDS, GRADUATION_PROFILES } from "./fixtures/graduation-comparison.js";
+
+describe("Graduation record profile contract", () => {
+  it("uses a distinct credential type and changes only two claim policies", async () => {
+    const [v1, comparison] = await Promise.all(
+      GRADUATION_PROFILES.map(({ schemaPath }) => loadSchemaFromFile(schemaPath))
+    );
+    expect(v1.vctPath).toBe(GRADUATION_PROFILES[0].vctPath);
+    expect(comparison.vctPath).toBe(GRADUATION_PROFILES[1].vctPath);
+    expect(comparison.name).not.toBe(v1.name);
+    expect(comparison.description).not.toBe(v1.description);
+
+    const expectedClaims = structuredClone(v1.claims);
+    const diploma = expectedClaims.papers.properties!.diploma;
+    expect(diploma.sd).toBe("selectively_disclosable");
+    for (const field of DIPLOMA_COMPARISON_FIELDS) {
+      const claim = diploma.properties![field];
+      expect(claim.required).toBe(true);
+      expect(claim.sd).toBe("always_disclosed");
+      claim.sd = "selectively_disclosable";
+    }
+    expect(comparison.claims).toEqual(expectedClaims);
+  });
+
+  for (const profile of GRADUATION_PROFILES) {
+    for (const field of DIPLOMA_COMPARISON_FIELDS) {
+      it(`requires ${field} at issuance under ${profile.name}`, async () => {
+        const schema = await loadSchemaFromFile(profile.schemaPath);
+        const incompleteRecord = structuredClone(record);
+        Reflect.deleteProperty(incompleteRecord.papers.diploma, field);
+        expect(() => transformClaims(incompleteRecord, schema)).toThrow(
+          `Missing required claim: "papers.diploma.${field}"`
+        );
+      });
+    }
+  }
+});
 
 describe("Schema Loader & Validator", () => {
   it("parses valid YAML string into CredentialTypeConfig", () => {

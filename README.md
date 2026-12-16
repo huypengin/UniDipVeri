@@ -40,7 +40,7 @@ Wallet compatibility was evaluated by scanning a credential offer and checking w
 
 | Wallet | Version | Credential Receipt | Credential Verification (walt.id) |
 | :--- | :--- | :--- | :--- |
-| Paradym Wallet | 1.23.0 | Yes | Yes |
+| Paradym Wallet | 1.24.0 | Yes | Yes |
 | Sphereon Wallet | 0.9.0 | Yes | No (SIOPv2 `response_uri` / `client_id` mismatch) |
 | Lissi ID-Wallet | 3.3.0 | Yes | No (QR code not recognized) |
 
@@ -193,6 +193,14 @@ A verifier demonstration showcase that proxies [walt.id](https://walt.id)'s off-
 | **[devenv](https://devenv.sh/) / Nix** | Recommended path — provisions Bun, Caddy, Cloudflare tunnel, and services | [devenv.sh/getting-started](https://devenv.sh/getting-started/) |
 | **Docker or Podman** | Container path — running the complete stack via Docker Compose (no Nix needed) | [docker.com](https://docs.docker.com/get-docker/) or [podman.io](https://podman.io/getting-started/installation) |
 | **[Bun](https://bun.sh/)** (≥ 1.1) | Manual path — running the issuer and playground directly on host | [bun.sh](https://bun.sh/) |
+
+## Live Demo
+
+> [!NOTE]
+> The hosted demo uses a free tier and may experience cold-start delays, brief restarts, or temporary unavailability if usage limits are hit. For infrastructure details, check the [deployment README](./deploy/README.md).
+
+- [Issuer Portal](https://unidipveri-demo.onrender.com/issuer/)
+- [Verifier Playground](https://unidipveri-demo.onrender.com/playground/)
 
 ### Option A: `devenv up` (Nix-based Local Development)
 

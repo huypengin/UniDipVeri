@@ -1,0 +1,26 @@
+{
+  "studentId": "SYNTHETIC-GRAD-001",
+  "fullName": "Example Graduate",
+  "papers": {
+    "diploma": {
+      "degreeName": "Bachelor of Science",
+      "degreeType": "Bachelor",
+      "programName": "Computing",
+      "major": "Computer Science",
+      "graduationDate": "2026-06-30"
+    },
+    "transcript": {
+      "transcriptId": "SYNTHETIC-TR-001",
+      "cumulativeGPA": 3.75,
+      "courses": [
+        {
+          "code": "CS101",
+          "title": "Introduction to Computing",
+          "credits": 3,
+          "grade": 3.75,
+          "letterGrade": "A"
+        }
+      ]
+    }
+  }
+}

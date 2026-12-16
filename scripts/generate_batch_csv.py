@@ -30,13 +30,20 @@ PROGRAMS = [
         "courses": [
             ("CS101", "Introduction to Computing", 3),
             ("CS102", "Object-Oriented Programming", 4),
+            ("CS103", "Discrete Mathematics for Computing", 3),
             ("CS201", "Data Structures and Algorithms", 4),
             ("CS202", "Computer Organization & Architecture", 3),
+            ("CS203", "Web Application Development", 3),
+            ("CS204", "Design and Analysis of Algorithms", 3),
             ("CS301", "Operating Systems", 4),
             ("CS302", "Database Systems", 3),
             ("CS303", "Software Engineering", 3),
+            ("CS304", "Theory of Computation", 3),
+            ("CS305", "Human-Computer Interaction", 3),
             ("CS401", "Computer Networks", 3),
             ("CS402", "Artificial Intelligence", 3),
+            ("CS403", "Information and Network Security", 3),
+            ("CS404", "Distributed and Cloud Computing", 3),
             ("CS499", "Capstone Graduation Project", 4),
         ],
     },
@@ -45,14 +52,23 @@ PROGRAMS = [
         "degreeType": "Bachelor of Science",
         "programName": "Electrical and Electronics Engineering",
         "major": "Electrical Engineering",
-        "minors": ["Telecommunications", "Embedded Systems", ""],
+        "minors": ["Telecommunications", "Embedded Systems", "Renewable Energy", ""],
         "courses": [
             ("EE101", "Circuits and Analysis", 4),
             ("EE102", "Digital Logic Design", 3),
+            ("EE103", "Engineering Electromagnetics Fundamentals", 3),
             ("EE201", "Signals and Systems", 4),
             ("EE202", "Electromagnetic Fields", 3),
+            ("EE203", "Analog Electronics", 4),
+            ("EE204", "Control Systems Engineering", 3),
             ("EE301", "Microprocessor Systems", 4),
             ("EE302", "Power Electronics", 3),
+            ("EE303", "Digital Signal Processing", 4),
+            ("EE304", "Communication Systems", 3),
+            ("EE305", "Embedded Systems Design", 3),
+            ("EE401", "Electric Power Systems", 3),
+            ("EE402", "VLSI Circuit Design", 3),
+            ("EE403", "Wireless and Mobile Communications", 3),
             ("EE499", "Engineering Senior Thesis", 4),
         ],
     },
@@ -61,14 +77,24 @@ PROGRAMS = [
         "degreeType": "Bachelor of Business Administration",
         "programName": "School of Business",
         "major": "Finance and Banking",
-        "minors": ["International Business", "Financial Analytics", ""],
+        "minors": ["International Business", "Financial Analytics", "Economics", ""],
         "courses": [
             ("BA101", "Principles of Management", 3),
             ("BA102", "Financial Accounting", 3),
+            ("BA103", "Microeconomics for Business", 3),
+            ("BA104", "Macroeconomics and Monetary Policy", 3),
             ("BA201", "Corporate Finance", 4),
             ("BA202", "Business Statistics", 3),
+            ("BA203", "Managerial Accounting", 3),
+            ("BA204", "Financial Markets and Institutions", 3),
             ("BA301", "Investment Analysis", 4),
             ("BA302", "International Financial Markets", 3),
+            ("BA303", "Commercial Bank Management", 3),
+            ("BA304", "Financial Risk Management", 3),
+            ("BA305", "Econometrics for Finance", 3),
+            ("BA401", "Derivatives and Fixed Income Securities", 3),
+            ("BA402", "Portfolio Management", 3),
+            ("BA403", "Financial Modeling and Valuation", 3),
             ("BA499", "Business Capstone Strategy", 4),
         ],
     },
@@ -77,16 +103,40 @@ PROGRAMS = [
         "degreeType": "Bachelor of Science",
         "programName": "School of Computing",
         "major": "Data Science",
-        "minors": ["Computational Statistics", "Business Intelligence", ""],
+        "minors": ["Computational Statistics", "Business Intelligence", "Artificial Intelligence", ""],
         "courses": [
             ("DS101", "Foundations of Data Science", 3),
             ("DS102", "Statistical Modeling", 4),
+            ("DS103", "Linear Algebra for Data Science", 3),
+            ("DS104", "Programming for Data Analytics", 3),
             ("DS201", "Machine Learning Fundamentals", 4),
             ("DS202", "Big Data Analytics", 3),
+            ("DS203", "Data Mining and Knowledge Discovery", 3),
+            ("DS204", "Data Visualization and Storytelling", 3),
+            ("DS205", "Database Management and Warehousing", 3),
             ("DS301", "Deep Learning & Neural Networks", 4),
+            ("DS302", "Natural Language Processing", 3),
+            ("DS303", "Time Series Analysis and Forecasting", 3),
+            ("DS304", "Bayesian Statistics", 3),
+            ("DS401", "Computer Vision", 3),
+            ("DS402", "Reinforcement Learning", 3),
+            ("DS403", "Data Ethics and Governance", 3),
             ("DS499", "Data Science Thesis Project", 4),
         ],
     },
+]
+
+GENERAL_ELECTIVES = [
+    ("MA101", "Calculus I", 4),
+    ("MA102", "Calculus II", 4),
+    ("MA201", "Probability and Statistics", 3),
+    ("PH101", "General Physics I", 4),
+    ("EN101", "Academic Writing and Research", 3),
+    ("EN201", "Technical and Professional Communication", 3),
+    ("EC101", "Principles of Economics", 3),
+    ("MG201", "Project Management", 3),
+    ("ET101", "Professional Ethics and Law", 2),
+    ("IE201", "Engineering Economy", 3),
 ]
 
 FIRST_NAMES = [
@@ -146,7 +196,7 @@ class StudentAcademicContext:
         }.get(self.program["major"], "UN")
 
         self.student_id = f"{major_prefix}IU{cohort_year - 4 % 100}{index + 1001:04d}"
-        birth_year = cohort_year - 22
+        birth_year = cohort_year - random.randint(21, 25)
         birth_month = random.randint(1, 12)
         birth_day = random.randint(1, 28)
         self.dob = f"{birth_year}-{birth_month:02d}-{birth_day:02d}"
@@ -162,7 +212,27 @@ class StudentAcademicContext:
         total_grade_points = 0.0
         total_credits = 0
 
-        for code, title, credits in self.program["courses"]:
+        # Separate capstone from regular major courses
+        major_courses = self.program["courses"][:-1]
+        capstone = self.program["courses"][-1]
+
+        # Other majors' courses as cross-disciplinary electives
+        cross_major_courses = [
+            c for prog in PROGRAMS if prog != self.program for c in prog["courses"][:-1]
+        ]
+
+        # Build a varied transcript: 10–12 major courses + 3–4 general + 1–2 cross-major + capstone
+        chosen_courses = (
+            random.sample(major_courses, k=random.randint(10, 12))
+            + random.sample(GENERAL_ELECTIVES, k=random.randint(3, 4))
+            + random.sample(cross_major_courses, k=random.randint(1, 2))
+            + [capstone]
+        )
+
+        # Sort by course level number (100 -> 200 -> 300 -> 400) for a realistic transcript order
+        chosen_courses.sort(key=lambda c: int("".join(filter(str.isdigit, c[0]))))
+
+        for code, title, credits in chosen_courses:
             numerical_grade = round(min(100.0, max(60.0, random.gauss(82.0, 7.5))), 1)
             letter = grade_to_letter(numerical_grade)
             self.courses_data.append({

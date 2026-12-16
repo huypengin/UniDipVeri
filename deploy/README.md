@@ -77,7 +77,7 @@ The repository includes an automated release workflow in [`.github/workflows/dep
 1. **Trigger**:
    - Tagging a release commit matching `unidipveri-demo-v*` (e.g. `unidipveri-demo-v0.1.0-alpha.1`) or via manual `workflow_dispatch`.
 2. **Quality Gates**:
-   - Runs `bun install --frozen-lockfile`, `bun run typecheck`, and `bun run test`.
+   - Rerun the canonical CI workflow [`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml)
    - 100% test pass rate is strictly required before any deployment hook is invoked.
 3. **Deployment Hook & Ref Binding**:
    - `deploy/render.yaml` specifies `autoDeployTrigger: 'off'` so Render never builds or deploys on arbitrary branch pushes.
