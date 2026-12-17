@@ -105,6 +105,8 @@ This benchmark executes:
 
 ---
 
+For repeatable CSV cohorts with configurable transcript sizes, see [Synthetic Cohort Data](../README.md#synthetic-cohort-data). The [graduation disclosure comparison](../apps/playground/graduation-disclosure-comparison.md) describes the opt-in diploma-selective schema and separates automated results from recorded wallet sessions.
+
 ## 4. Third-Party Interoperability Evidence
 
 - **Mobile Wallets**: Commercial mobile wallet issuance and presentation (Paradym, Sphereon, Lissi) was tested over public HTTPS tunnels. See the authoritative [Tested Wallets table in root README](../README.md#tested-wallets).

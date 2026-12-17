@@ -46,14 +46,16 @@ Environment variables:
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `PORT` / `PORTAL_PORT` | HTTP listener port | `3001` |
+| `PORTAL_PORT` / `PORT` | HTTP listener port (`PORTAL_PORT` takes precedence) | `3001` |
+| `BIND_HOST` | Bind address | `127.0.0.1` |
 | `WALTID_BASE` | walt.id verifier API base URL | `http://localhost:7004` |
 | `VERIFIER_PUBLIC_URL` | Public URL of the verifier (for QR codes) | Auto-discovered from tunnel logs, or `WALTID_BASE` |
-| `ISSUER_BASE_URL` | Issuer public URL (for VCT resolution in queries) | Auto-discovered from tunnel logs |
-| `VCT_TYPE` | Credential type name for DCQL queries | `graduation-record` |
-| `VCT_VERSION` | Credential type version | `v1` |
+| `ISSUER_BASE_URL` | Issuer base URL for discovery | Tunnel log if available; otherwise `http://localhost:3000` |
+| `VCT_URL` | Fallback absolute VCT if issuer discovery does not advertise one | `${ISSUER_BASE_URL}/types/${VCT_TYPE}/${VCT_VERSION}` |
+| `VCT_TYPE` | Type name used to construct the fallback VCT | `graduation-record` |
+| `VCT_VERSION` | Version used to construct the fallback VCT | `v1` |
 
-When running via `devenv up`, all variables are configured automatically.
+`devenv up` wires the service URLs through the gateway. The VCT advertised by the active issuer configuration takes precedence over these VCT fallbacks. See the [graduation disclosure comparison](graduation-disclosure-comparison.md) for an example of switching profiles without hardcoding their VCT in the Playground.
 
 ---
 
@@ -65,16 +67,17 @@ The playground starts automatically as part of `devenv up` — see the [root REA
 
 ### Standalone
 
-Requires the walt.id verifier to be running (see [`docker-compose.yml`](../../docker-compose.yml)):
+Start the issuer using the [manual setup](../../README.md#option-c-manual-native-bun-processes). Then, from the repository root in a separate shell:
 
 ```bash
-docker compose up -d               # start walt.id verifier on :7004
+bun install --frozen-lockfile
+docker compose --profile verifier up -d waltid-verifier
 
 export WALTID_BASE="http://localhost:7004"
 export ISSUER_BASE_URL="http://localhost:3000"
 export VERIFIER_PUBLIC_URL="http://localhost:7004"
 
-bun run dev
+bun run dev:playground
 ```
 
 The UI is available at `http://localhost:3001`.

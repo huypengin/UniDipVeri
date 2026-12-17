@@ -85,18 +85,19 @@ A common misconception is that operating a credential issuer requires staff to u
 
 ### 3.1 Layer 1: the turnkey Issuer Portal (prototype)
 
-The issuer web UI provides dedicated interfaces for interactive single-credential issuance (`/single-issue`) and bulk cohort batch issuance (`/batch-issue`):
+The issuer web UI provides single-credential issuance (`/single-issue`), cohort batch issuance (`/batch-issue`), and a revocation console (`/revocation`):
 
 1. **Interactive Single Issuance (`/single-issue`):**
    - **Schema adaptation:** When a schema such as `schemas/graduation-record.v1.yaml` is loaded, the portal reads the claim definitions and generates form controls (text fields, date pickers, numeric inputs, dynamic course tables).
    - **Privacy badges:** Each field is badged **Always Disclosed** (in the clear) or **Selectively Disclosable** (salted and hidden behind `_sd` digests), so staff can see the privacy policy at a glance.
-   - **One-click offer:** The clerk selects a pre-seeded student record or enters custom claims, reviews the summary, and clicks **Issue Credential Offer**.
+   - **One-click offer:** The operator enters academic claims in the form. The issuer validates the record against the active schema before it creates the offer.
    - **QR generation:** The portal renders an `openid-credential-offer://` URI as a QR code for in-person scanning, or provides an offer link to be delivered via authenticated student email.
 2. **Cohort Batch Issuance (`/batch-issue`):**
    - **CSV Ingestion:** Clerks upload a CSV spreadsheet containing graduation records for an entire cohort.
    - **Schema Validation:** Ingested tabular rows are validated against the active YAML schema via `packages/core/src/schema/csv-parser.ts`, reporting parsing errors before session creation.
-   - **ZIP Archive Generation:** The issuer generates pre-authorized code offers and high-resolution QR codes, packaged as an in-memory ZIP archive (`batch-<id>.zip`) containing `manifest.json`, `offers.csv`, and `qr-codes/<studentId>_offer.png` for streamlined, friction-free cohort claiming.
+   - **ZIP Archive Generation:** The issuer generates pre-authorized code offers and high-resolution QR codes, packaged as an in-memory ZIP archive (`graduation-batch-<timestamp>.zip`) containing `manifest.json`, `offers.csv`, and `qr-codes/<studentId>_offer.png` for streamlined, friction-free cohort claiming.
    - **Just-In-Time Revocation Readiness:** Status list bit positions are not consumed during batch generation; indices are allocated Just-In-Time (JIT) when students redeem their credentials. Staff can revoke credentials post-issuance directly by `studentId` without tracking numeric bit positions.
+3. **Revocation (`/revocation`):** Operators can look up issued credentials and revoke them by student ID or index. The prototype does not authenticate operators or protect the registry; use fictional records in public deployments.
 
 Clerks never write code, run curl commands or handle keys.
 
@@ -117,7 +118,7 @@ Large universities should not have to retrain staff on a new interface. They alr
 
 1. **No retraining.** University staff keep working in their familiar SIS screens.
 2. **Event-driven trigger.** When the Rector approves the conferral decree, the SIS marks the cohort `CONFERRED`.
-3. **Headless API call.** The SIS sends an authenticated REST request (`POST /credential-offer`, or `POST /admin/batch-offers` for a whole cohort) to the issuer, with the decree identifier and student records.
+3. **Headless API call.** The SIS would send an authenticated request with the decree identifier and student records. The prototype's `POST /credential-offer` and `POST /batch-issue` do not implement SIS authentication or decree validation.
 4. **Dual-track delivery.** The SIS continues producing signed PDFs for legacy email workflows while the issuer dispatches SD-JWT credential offers to student wallets.
 
 ### 3.4 Headless issuance vs. issuer-managed lifecycle
@@ -130,7 +131,7 @@ Because scheduled graduation and day-to-day credential lifecycle are different w
 | :-- | :-- | :-- |
 | Standard graduation cohort | Headless: SIS to issuer after decree approval | Rector's conferral decree |
 | Wallet loss or device replacement | Issuer Portal: verify identity, retrieve archived conferral record, issue a fresh offer. Revoke the old credential's status entry so the lost device's copy stops verifying. | No new decree needed (degree already conferred); identity check recorded |
-| Revocation (misconduct, administrative error) | Issuer Portal or API executes `/status/revoke` or `/admin/revoke` targeting by Student ID (`studentId`) or status list bit index (`idx`) | Decided by the Rector or the designated disciplinary body; case reference required. The credential administrator executes but does not decide. |
+| Revocation (misconduct, administrative error) | Issuer console calls `POST /admin/revoke` with `studentId` or status-list bit index (`idx`) | Decided by the Rector or the designated disciplinary body; case reference required. The credential administrator executes but does not decide. |
 | Interim credentials (transcripts, GPA certificates, enrollment verification) | Issuer Portal, with read-only binding to current SIS records | Institutional records policy; no graduation decree applies |
 | Campuses without integration-ready systems (legacy ERPs, SQL databases) | Turnkey portal as the zero-integration path | Local policy, plus the controls above where configured |
 
@@ -154,7 +155,7 @@ Mass issuance is therefore a two-phase process: **mass pre-authorized offer prov
 flowchart TD
   subgraph S1[Stage 1 - Offer provisioning on the server]
     SIS[SIS graduation roll of 5000 students]
-    Batch[POST admin batch-offers]
+    Batch[Authenticated cohort ingestion]
     Sessions[5000 pre-authorized sessions]
     Manifest[Batch offer manifest - studentId to offer URI]
     SIS --> Batch --> Sessions --> Manifest
@@ -182,10 +183,10 @@ flowchart TD
 
 ### 4.2 The four-stage pipeline (production)
 
-1. **Cohort ingestion and offer generation.** After the Rector signs the decree, the SIS sends the approved cohort to `POST /admin/batch-offers`. The issuer creates one pre-authorized session per student, each holding a CSPRNG `pre-authorized_code`, an optional transaction PIN (`tx_code`) for out-of-band verification, and pre-computed salted claim disclosures. It returns a manifest mapping each `studentId` to its `credential_offer_uri`.
+1. **Cohort ingestion and offer generation.** After the Rector signs the decree, the SIS would submit the approved cohort through an authenticated intake. The issuer would create one pre-authorized session per student, bind the validated record to the session, and return a manifest mapping each `studentId` to its offer URI. The prototype already supports CSV ingestion at `POST /batch-issue`; its batch offers do not use a transaction PIN.
 2. **Out-of-band distribution.** Thousands of students do not scan one screen. Offers go out through the campus app (push notification and universal link), the SSO-protected student portal (an **Add Diploma to Digital Wallet** button), or personalized institutional email with a one-time QR code and link.
-3. **Distributed redemption & JIT status list allocation.** Over days or weeks, each wallet calls `POST /token` with its `pre-authorized_code`, then `POST /credential` with its holder key and proof of possession. Because disclosures were pre-computed, the issuer verifies proof-of-possession, binds `cnf.jwk`, allocates the Token Status List bit index Just-In-Time (JIT), maps `studentId -> index`, and signs the final outer JWS. Unclaimed offers consume zero bit positions, preventing status list bloat.
-4. **Bundling and deferred flows.** A wallet receiving several documents at once (diploma, transcript, honours certificate) uses `POST /batch_credential` to get them in one round trip. If the HSM or KMS enforces tight rate limits, the issuer returns `202 Accepted` with a `transaction_id` through the deferred flow and the wallet polls `POST /deferred_credential`.
+3. **Distributed redemption & JIT status list allocation.** Over days or weeks, each wallet calls `POST /token` with its `pre-authorized_code`, then `POST /credential` with its holder key and proof of possession. The issuer verifies proof-of-possession, binds `cnf.jwk`, creates salted disclosures from the session-bound record, allocates a Token Status List bit index Just-In-Time (JIT), and signs the credential. Unclaimed offers consume zero bit positions, preventing status list bloat.
+4. **Bundling and deferred flows.** Bulk offer creation is separate from returning several credentials in one wallet exchange. Production may also need deferred issuance when signing cannot finish immediately. The prototype implements neither multi-credential responses nor deferred issuance.
 
 **Performance note.** In the prototype's benchmarks, with a software key, outer JWS signing takes about 0.5 ms (roughly 1,930 operations per second for EdDSA and 1,460 for ES256). Throughput with an HSM or Cloud KMS depends on the provider and its quotas, which is why the deferred flow exists.
 
@@ -284,13 +285,13 @@ Suppose a developer runs a private copy of the issuer, mints an SD-JWT VC with f
 
 | Dimension | Reference prototype (`apps/issuer`) | Target production | Gap and transition path |
 | :-- | :-- | :-- | :-- |
-| **Issuance scale** | Single-student issuance through the portal and `POST /credential-offer`. | Cohort ingestion (`POST /admin/batch-offers`), multi-channel universal-link distribution, `POST /batch_credential`, deferred queue. | Credentials cannot be pre-signed without holder keys. Add a batch offer ingestion loop and rely on deep links for distributed redemption. |
+| **Issuance scale** | Single offers via `POST /credential-offer` and CSV cohort offers via `POST /batch-issue`, with ZIP distribution. | Authenticated cohort ingestion, automated distribution and deferred issuance where needed. | Keep JIT holder binding; add institutional controls, durable sessions, and delivery channels. |
 | **Key storage** | Software JWK via `KeyManager`, with a startup self-test. | FIPS 140-2 Level 3 HSM or Cloud KMS. | The `Signer` callback in `packages/core` accepts any signing function. Replace the local `jose.SignJWT` call with a KMS call; no protocol routes or SD-JWT code change. |
 | **Issuer interface** | Open, schema-driven portal where evaluators can edit test claims. | Existing SIS, or an SSO-protected portal in read-only binding mode against approved cohorts. | Disable free-form editing so authorized issuer staff can issue only for students with an approved decree. |
 | **Authentication and access** | Pre-authorized code sessions with CSPRNG entropy, atomic single use and timing-safe PIN checks. | Institutional IdP (SAML 2.0 or OIDC) with MFA and RBAC. | Terminate staff login at an edge proxy or OAuth 2.0 middleware (Cloudflare Access, AWS ALB, NGINX) that injects identity headers. |
-| **Academic records** | In-memory repository (`student-records.ts`) seeded with CS and EE examples. | Production SIS database (Oracle, PostgreSQL) or institutional REST/GraphQL API. | Point the async `getStudentRecord(studentId)` boundary at the SIS; issuance routes are unchanged. |
+| **Academic records** | In-memory repository (`student-records.ts`) seeded with CS and EE examples. | Production SIS database (Oracle, PostgreSQL) or institutional REST/GraphQL API. | Replace the in-memory record lookup with an SIS-backed integration that enforces conferral policy. |
 | **Conferral authority** | Schema fields in `schemas/graduation-record.v1.yaml` demonstrate masking and selective disclosure. | Electronic conferral decree approved by the Rector in the SIS, triggering both paper printing and digital issuance. | The Rector signs one decree, and the issuer embeds its number and authority in the claims. |
-| **Revocation** | Token Status List engine (`status-list.ts`) serving gzip-compressed `application/statuslist+jwt` per draft-21. | Distributed status list on Redis or clustered PostgreSQL, with SIEM audit streaming. | Replace the in-memory `Uint8Array` bitstring with a persistent store; the engine is already standards-compliant. |
+| **Revocation** | Signed `application/statuslist+jwt` with a zlib-compressed bitstring and optional file persistence. | Shared status-list state with access controls and audit streaming. | Replace single-instance storage with a shared store that preserves consistent index allocation and registry updates. |
 | **Trust registry** | Standalone `did:web` publishing (`/.well-known/did.json`) resolved by standard resolvers and test verifiers (`walt.id`). | National or international registries (EBSI, National Student Clearinghouse). | Verifiers configure registry lookups so the issuer's `did:web` must be listed as an accredited institution. |
 
 ---

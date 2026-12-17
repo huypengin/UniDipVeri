@@ -1,6 +1,6 @@
 # UniDipVeri Showcase Cloud Deployment (Render)
 
-This directory provides the production deployment artifacts to run UniDipVeri as a unified, single-container public showcase on [Render](https://render.com) (or any Docker-compatible container hosting platform).
+This directory provides the hosted demo deployment artifacts to run UniDipVeri as a unified, single-container public showcase on [Render](https://render.com) (or any Docker-compatible container hosting platform).
 
 ---
 
@@ -41,6 +41,10 @@ flowchart TD
 - **Health Probe (`/health`)**: Caddy directly responds with HTTP 200 OK for platform liveness checks.
 
 ---
+
+## Render Configuration
+
+The [Render blueprint](render.yaml) sets `PORT=10000`, `NODE_ENV=production`, and `SCHEMA_NAME=graduation-record.v1.yaml`. Set `SCHEMA_NAME` to the filename of a different bundled schema to change the active issuer profile. The entrypoint derives the public service URLs from `PUBLIC_URL` or `RENDER_EXTERNAL_URL` and defaults `STATUS_LIST_PATH` to `/tmp/status-list.json` with a 300-second cache TTL. Use only fictional records on the public demo: the issuer's portal and administrative endpoints are not authenticated.
 
 ## Key Custody and Persistent Identity
 
@@ -83,4 +87,4 @@ The repository includes an automated release workflow in [`.github/workflows/dep
    - `deploy/render.yaml` specifies `autoDeployTrigger: 'off'` so Render never builds or deploys on arbitrary branch pushes.
    - When the quality gates pass, GitHub Actions appends `&ref=${{ github.sha }}` to `RENDER_DEPLOY_HOOK_URL`, commanding Render to build and deploy the exact commit SHA associated with the release tag.
 4. **Health Verification**:
-   - If `RENDER_SERVICE_URL` is configured in GitHub repository secrets, the workflow polls `/health` for up to 10 minutes until HTTP 200 OK is confirmed.
+   - If `RENDER_SERVICE_URL` is configured in GitHub repository secrets, the workflow polls `/health` for up to 10 minutes until HTTP 200 OK is confirmed. This endpoint checks Caddy liveness only; it does not prove that the issuer or verifier is ready, or that the new revision is serving. For a release smoke check, open both portals and complete a demo issuance and presentation.

@@ -54,6 +54,8 @@ Chosen option: **Option 3: Pre-Authorized Code Batch Offer Distribution with Jus
 
 ### Architecture & Lifecycle Flow
 
+> **Implementation note:** The lifecycle below records the decision as written. The current demo uses `POST /batch-issue`, which returns the ZIP directly or in a JSON response, and `POST /admin/revoke`, which accepts `idx` or `studentId`. Status storage is in memory unless configured for file persistence. See the [issuer endpoint reference](../../apps/issuer/README.md#endpoints) for the current API.
+
 1. **Batch Ingestion & Validation:**
    - Authorized university staff uploads a CSV file containing student graduation records via the Issuer Portal (`/batch-issue`) or REST endpoint (`POST /batch/offers`).
    - The CSV parser (`packages/core/src/schema/csv-parser.ts`) maps tabular rows to nested claim structures and validates all fields against the declarative credential schema (`schemas/graduation-record.v1.yaml`).
