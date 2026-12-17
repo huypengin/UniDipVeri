@@ -32,7 +32,8 @@ packages/core/src/
 │   ├── validator.ts     # Zod validation of credential configurations
 │   ├── loader.ts        # YAML parsing and explicit file loading
 │   ├── vct.ts           # VCT resolution
-│   └── csv-parser.ts    # CSV batch ingestion and schema validation
+│   ├── csv-parser.ts    # CSV batch ingestion and schema validation
+│   └── record-validator.ts # Typed claim validation against the active schema
 ├── sd-jwt/
 │   ├── salt.ts          # CSPRNG salt generation (>= 128 bits)
 │   ├── disclosure.ts    # Disclosure encoding and decoding
@@ -121,6 +122,12 @@ import { resolveDidWeb, resolveDidVerificationKey } from "@unidipveri/core";
 const didDoc = await resolveDidWeb("did:web:university.edu");
 const publicKey = await resolveDidVerificationKey("did:web:university.edu", "key-1");
 ```
+
+---
+
+### 5. `validateTypedRecord(rawClaims, schema, options)`
+
+Validates already-typed claim data against a `CredentialTypeConfig` and returns `{ valid: true, value }` or `{ valid: false, error }`. It checks required fields and nested values without coercing inputs. Unknown fields are rejected by default; `{ allowExtraFields: true }` projects a trusted source record onto the schema and still rejects reserved properties. The issuer uses this validation before binding a record to a single-offer session.
 
 ---
 

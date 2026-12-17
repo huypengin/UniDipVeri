@@ -38,20 +38,22 @@ Credential issuance follows the Pre-Authorized Code Flow:
 ```mermaid
 sequenceDiagram
     autonumber
-    actor IssuerAdmin as Authorized University Staff
+    actor IssuerAdmin as Demo Issuer Operator
     participant Issuer as apps/issuer
     actor Holder as Student (Wallet)
     
-    IssuerAdmin->>Issuer: 1. Input student claims & select schema (POST /credential-offer)
-    Issuer->>Issuer: Create session, generate pre-auth code & CSPRNG transaction PIN
-    Issuer-->>IssuerAdmin: Return Offer URI & QR Code (openid-credential-offer://)
+    IssuerAdmin->>Issuer: 1. Request an offer for a student (POST /credential-offer)
+    Issuer->>Issuer: Validate against the active schema and bind the record to a pre-authorized session
+    Issuer-->>IssuerAdmin: Return the offer URI for the portal to render as a QR code
     
     Holder->>Issuer: 2. Scan QR & fetch metadata (GET /.well-known/openid-credential-issuer)
     Issuer-->>Holder: Return issuer metadata & supported credentials
     
-    Holder->>Issuer: 3. Exchange pre-auth code + PIN (POST /token)
-    Issuer->>Issuer: Atomic code burn, timing-safe PIN check, issue c_nonce
-    Issuer-->>Holder: Return access_token & c_nonce
+    Holder->>Issuer: 3. Exchange pre-auth code and PIN if required (POST /token)
+    Issuer->>Issuer: Check PIN if required and consume the code atomically
+    Issuer-->>Holder: Return access_token and a compatibility c_nonce
+    Holder->>Issuer: POST /nonce for a fresh challenge
+    Issuer-->>Holder: Return c_nonce
     
     Holder->>Issuer: 4. Request credential with Holder Proof (POST /credential)
     Issuer->>Issuer: Verify proof-of-possession JWT, extract cnf.jwk
@@ -74,14 +76,14 @@ sequenceDiagram
 
 In contrast to legacy systems (such as IU-VC, which constructed browser Merkle trees, deployed `AnchorRegistryBatch` Ethereum smart contracts via MetaMask, and distributed offline pre-signed `vc.json` files), UniDipVeri provides an automated, standards-based batch credential issuance and distribution pipeline without blockchain dependencies:
 
-1. **Tabular Ingestion & Schema Validation:** Authorized university staff upload a CSV file of graduation records. The CSV engine (`packages/core/src/schema/csv-parser.ts`) maps flat headers (including dot-notation paths like `papers.diploma.degreeName`) into nested JSON claim trees and validates each row against the active credential schema (`schemas/graduation-record.v1.yaml`). Request payloads are bounded by a 10 MB limit (`MAX_BATCH_REQUEST_SIZE_BYTES`) with streaming protection against memory exhaustion.
+1. **Tabular Ingestion & Schema Validation:** The operator uploads a CSV file of graduation records to `POST /batch-issue`. The CSV engine (`packages/core/src/schema/csv-parser.ts`) maps flat headers (including dot-notation paths like `papers.diploma.degreeName`) into nested JSON claim trees and validates each row against the active credential schema (v1 in the default demo deployment). Request payloads are bounded by a 10 MiB limit (`MAX_BATCH_REQUEST_SIZE_BYTES`) with streaming protection against memory exhaustion.
 2. **Pre-Authorized Offer Orchestration:** The batch issuer (`apps/issuer/src/services/batch-issuer.ts`) generates distinct pre-authorized code authorization sessions for each valid student record, establishing standard `openid-credential-offer://` URIs for direct, friction-free wallet claiming (with `tx_code` transaction PIN protection supported on the interactive `/credential-offer` endpoint).
-3. **Zero-Dependency In-Memory ZIP Packaging:** Using standard Node.js DEFLATE compression (`apps/issuer/src/services/zip-archive.ts`), the issuer compiles an in-memory ZIP package (`batch-<id>.zip`) containing:
+3. **Zero-Dependency In-Memory ZIP Packaging:** Using standard Node.js DEFLATE compression (`apps/issuer/src/services/zip-archive.ts`), the issuer returns an in-memory ZIP package (`graduation-batch-<timestamp>.zip`) directly, or as `zipBase64` in the JSON response. The archive contains:
    - `manifest.json`: Machine-readable batch metadata, timestamp, error reports, and status list endpoint URL.
    - `offers.csv`: Mail-merge table mapping student IDs and names to offer URIs and pre-authorized codes for university distribution.
    - `qr-codes/<studentId>_offer.png`: Pre-rendered QR code images for physical diplomas or graduation letters.
-4. **Wallet Redemption & JIT Index Mapping:** When students scan their individual QR code offers, their mobile wallets execute the standard OpenID4VCI exchange. At the credential endpoint (`POST /credential`), the issuer binds the student's public key (`cnf.jwk`), dynamically allocates the next sequential status list bit index, and stores the mapping in `subjectIndexMap[studentId]`.
-5. **Subject-Level Administrative Revocation:** Authorized issuer staff can revoke a degree by issuing a request to `POST /status/revoke` or `POST /admin/revoke` specifying either the numeric status list bit index or the institutional `studentId` / `subjectId`.
+4. **Wallet Redemption & JIT Index Mapping:** When students scan their individual QR code offers, their mobile wallets execute the standard OpenID4VCI exchange. At the credential endpoint (`POST /credential`), the issuer binds the student's public key (`cnf.jwk`), dynamically allocates the next sequential status list bit index, and records the index against the student ID.
+5. **Administrative Revocation:** The `/revocation` console uses `POST /admin/revoke` to revoke one credential by status-list index (`idx`) or all issued credentials for a `studentId`. The prototype does not authenticate operators; use only fictional records in publicly accessible deployments.
 
 ---
 

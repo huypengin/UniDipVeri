@@ -25,9 +25,9 @@
 - **OpenID4VCI Pre-Authorized Code flow (1.0 Final)**: Credential offers, optional transaction code (`tx_code`), token endpoint, nonce endpoint, and holder proof-of-possession verification. The Authorization Code flow is **not** implemented.
 - **Revocation via Token Status List**: An RFC 1950 ZLIB-compressed bitstring served as a signed JWT (`application/statuslist+jwt`).
 - **`did:web` issuer identifier**: The issuer publishes a DID document and the core resolves `did:web` identifiers and dereferences verification keys.
-- **Batch cohort issuance & ZIP distribution**: Batch CSV ingestion (`parseStudentBatchCsv`) pre-validates records against schemas and generates pre-authorized credential offers packaged into an in-memory ZIP archive (`batch-<id>.zip`) containing QR codes, manifest, and deep links.
+- **Batch cohort issuance & ZIP distribution**: Batch CSV ingestion (`parseStudentBatchCsv`) pre-validates records against schemas and generates pre-authorized credential offers packaged into an in-memory ZIP archive (`graduation-batch-<timestamp>.zip`) containing QR codes, manifest, and deep links.
 - **Just-In-Time (JIT) revocation allocation**: Revocation indices in the Token Status List are allocated dynamically upon wallet redemption, avoiding orphaned bits for unclaimed offers, and mapped to Student IDs for administrative revocation.
-- **Issuer portal**: A schema-driven web portal supporting interactive single-credential issuance (`/single-issue`) and bulk cohort batch upload (`/batch-issue`). Requires a schema to be configured via `SCHEMA_PATH`.
+- **Issuer portal**: A schema-driven web portal for single-credential issuance (`/single-issue`), cohort CSV uploads (`/batch-issue`), and revocation (`/revocation`). Requires a schema to be configured via `SCHEMA_PATH`.
 - **Playground showcase**: A verifier demonstration portal backed by [walt.id](https://walt.id) that lets holders present credentials from a mobile wallet and displays verified disclosures.
 - **API documentation**: Swagger UI and an OpenAPI 3.0 document served by the issuer.
 - **Third-party verifier interoperability**: VCs issued by UniDipVeri are verified directly by independent, off-the-shelf third-party verifiers and standard libraries.
@@ -51,8 +51,8 @@ Other wallets were either not tested or failed to receive the credential. Wallet
 ## Known Limitations
 
 - **In-memory state by default.** Authorization sessions and nonces are ephemeral and lost on restart. The revocation status list is also in-memory by default (causing revoked credentials to appear valid again after reboot) unless persisted to disk via `STATUS_LIST_PATH`.
-- **The default signing key is ephemeral.** If `ISSUER_PRIVATE_KEY_JWK` is not set, a new key is generated on every boot. The DID document changes, and credentials issued before the restart will no longer verify against it.
-- **No authentication on sensitive endpoints.** The issuer portal, `/credential-offer`, and `/admin/*` (including revocation) are open. Anyone who can reach the service can create offers with arbitrary claims or revoke credentials.
+- **The default demo signing key is ephemeral.** When the development issuer or hosted demo starts without `ISSUER_PRIVATE_KEY_JWK`, a new key is generated. The DID document changes, and credentials issued before the restart will no longer verify against it.
+- **No authentication on sensitive endpoints.** The issuer portal, `/credential-offer`, and `/admin/*` (including revocation) are open. Anyone who can reach the service can create offers with schema-valid claims, inspect registry entries, or revoke credentials. Use only fictional records on the public demo.
 - **Pre-Authorized Code flow only.** The Authorization Code flow is not implemented. Wallets requiring Authorization Code flow or HAIP profile features (for example PAR/PKCE, DPoP and wallet attestation) are not supported.
 - **Limited privacy.** SD-JWT hides undisclosed claims but does not provide unlinkability: the issuer signature, `cnf.jwk`, and the digests are the same in every presentation of a credential, so verifiers can correlate them. It also offers no predicate proofs (for example "over 18" without the birth date).
 - **DCQL query expressiveness.** DCQL queries rely on static path arrays and cannot perform relational/SQL-style filtering inside arrays of objects (for example, expressing `SELECT grade FROM courses WHERE code = "CS101"`), nor do they support regex pattern matching or substring filtering (such as matching `"Database"` against `"Database Systems"` in value constraints). To evaluate individual array elements or complex patterns, the containing array or element must be disclosed and filtered post-hoc by relying party application policy logic.
@@ -226,7 +226,7 @@ Environment variables (`ISSUER_BASE_URL`, `ISSUER_DID`, `VCT_BASE_URL`, `VERIFIE
 
 1. Open the **Issuer Portal** at `http://localhost:8080/issuer/` (or via public tunnel) — generate a credential offer QR code.
 2. Scan the QR code with a compatible wallet (Paradym, Sphereon, or Lissi) to receive the SD-JWT VC.
-3. Open the **Playground Showcase** at `http://localhost:8080/playground/` — scan the verification QR with the same wallet to present the credential.
+3. Open the **Playground Showcase** at `http://localhost:8080/playground/` and scan the verification QR with a wallet that supports the presentation flow. Paradym passed both steps in the [wallet tests](#tested-wallets).
 4. View the verified claims, policy evaluation, and audit trail in the Playground UI.
 
 ---
@@ -260,10 +260,10 @@ docker compose logs -f tunnel
 
 Look for the published line:
 ```
-✓ Quick Tunnel ready and published: https://<assigned-hostname>.trycloudflare.com
+[Tunnel] Public URL established and validated: https://<assigned-hostname>.trycloudflare.com
 ```
 
-The issuer and playground containers automatically synchronize with this tunnel URL through a shared volume.
+The issuer and Playground read the published URL from the shared volume at startup.
 
 #### 3. Access Services
 
@@ -282,7 +282,11 @@ docker compose --profile containers down -v
 
 ### Option C: Manual Native Bun Processes
 
-Use this if you want to run Bun processes directly on your host without Nix or full containerization:
+Use this if you want to run Bun processes directly on your host without Nix or full containerization. From the repository root, install dependencies first:
+
+```bash
+bun install --frozen-lockfile
+```
 
 #### 1. Start the Issuer
 
@@ -290,7 +294,7 @@ Use this if you want to run Bun processes directly on your host without Nix or f
 export SCHEMA_PATH="$(pwd)/schemas/graduation-record.v1.yaml"
 export ISSUER_BASE_URL="http://localhost:3000"
 export ISSUER_DID="did:web:localhost%3A3000"
-eval $(bun run keygen --env)   # Optional: set persistent private key across restarts
+eval $(bun run keygen --env)   # Optional: reuse this key while the environment is retained
 
 bun run dev:issuer
 ```
@@ -330,12 +334,26 @@ The test suites verify behavioral correctness across schema validation, cryptogr
 ```bash
 bun run test        # all workspaces
 bun run typecheck   # strict TypeScript checks
+bun run test:graduation-playground   # cross-workspace disclosure regression
 
 # Per-package
-cd packages/core && bun test
-cd apps/issuer && bun test
-cd apps/playground && bun test
+(cd packages/core && bun test)
+(cd apps/issuer && bun test)
+(cd apps/playground && bun test)
 ```
+
+---
+
+## Synthetic Cohort Data
+
+To generate repeatable fictional CSV data for `/batch-issue`, run from the repository root with Python and PyYAML installed:
+
+```bash
+python3 scripts/generate_batch_csv.py --count 100 --courses-per-student 47 \
+  --fixed-course-count --seed 42 --output synthetic-47-courses.csv
+```
+
+The generator defaults to the v1 graduation schema. Pass `--schema` to match a different issuer schema. See the [graduation disclosure comparison](apps/playground/graduation-disclosure-comparison.md) for the opt-in diploma-selective profile and its test and wallet evidence.
 
 ---
 
@@ -386,11 +404,13 @@ Environment variables, validated with Zod at startup:
 | `ISSUER_DID` | Issuer DID (must start with `did:`) | `did:web:localhost%3A3000` | No |
 | `ISSUER_BASE_URL` | Public base URL of the issuer (use HTTPS outside local development) | `http://localhost:3000` | No |
 | `VCT_BASE_URL` | Base URL used to resolve a relative `vctPath` | `ISSUER_BASE_URL` | No |
-| `PORT` / `ISSUER_PORT` | HTTP listener port | `3000` | No |
-| `ISSUER_HOST` | Bind address | `0.0.0.0` | No |
-| `ISSUER_PRIVATE_KEY_JWK` | Private signing key as a JWK JSON string | **Ephemeral key generated on every boot** | No (strongly recommended) |
+| `PORT` | HTTP listener port | `3000` | No |
+| `BIND_HOST` | Bind address | `127.0.0.1` | No |
+| `ISSUER_PRIVATE_KEY_JWK` | Private signing key as a JWK JSON string | Ephemeral key in development if omitted | In production |
+| `STATUS_LIST_PATH` | File path for revocation state | In-memory status list | No |
+| `STATUS_LIST_TTL_SECONDS` | Status-list cache duration in seconds; `0` disables caching | `300` | No |
 
-> **Warning:** Without `ISSUER_PRIVATE_KEY_JWK`, every restart changes the issuer key and invalidates verification of earlier credentials. Revocation state is also lost on restart.
+> **Warning:** Without a reused signing key, restarting the issuer changes its verification key. Persisting the key does not preserve revocation state; that requires `STATUS_LIST_PATH` on storage that survives the restart.
 >
 > Generate a persistent private key using `bun run keygen`:
 > ```bash
@@ -458,7 +478,7 @@ claims:
 
 UniDipVeri is a reference implementation. Before any real deployment:
 
-- **State persistence**: Sessions, nonces and the revocation bitstring are in memory. Use a persistent, shared store (for example PostgreSQL or Redis); otherwise restarts reset revocation.
+- **State persistence**: Sessions and nonces are in memory. Revocation state can persist in a local file via `STATUS_LIST_PATH`. A multi-instance deployment needs a shared store and a storage design that keeps status allocation consistent.
 - **Key management**: Load keys from a KMS/HSM (AWS KMS, GCP Cloud KMS, Azure Key Vault, HashiCorp Vault) rather than environment variables or ephemeral memory.
 - **Access control**: Protect the portal, `/credential-offer` and `/admin/*` with institutional SSO (SAML 2.0 / OIDC) and RBAC.
 - **Traffic protection**: Add rate limiting and a WAF, and serve status lists (`/status/:id`) behind a CDN with sensible cache invalidation.

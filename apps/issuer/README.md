@@ -6,7 +6,7 @@
 
 `@unidipveri/issuer` is a reference **credential issuer** that implements the **OpenID4VCI Pre-Authorized Code flow (1.0 Final)**, with an interactive issuer web portal and an **IETF Token Status List** revocation endpoint.
 
-> **Prototype, not production software.** All state is held in memory, the default signing key is ephemeral, and the portal, `/credential-offer` and `/admin/*` endpoints have **no authentication**. See [Known Limitations](#known-limitations).
+> **Prototype, not production software.** Sessions and nonces are held in memory, status-list state is in memory by default, and the default development signing key is ephemeral. The portal, `/credential-offer` and `/admin/*` endpoints have **no authentication**. See [Known Limitations](#known-limitations).
 
 **Not implemented:** Authorization Code flow, DPoP, wallet/key attestation, OpenID4VP.
 
@@ -26,9 +26,10 @@ sequenceDiagram
 
     Admin->>Portal: Enter student ID and academic claims
     Portal->>Issuer: POST /credential-offer
-    Issuer-->>Portal: Credential offer URI and tx_code (PIN)
+    Issuer->>Issuer: Validate claims and bind the validated record to the session
+    Issuer-->>Portal: Credential offer URI (tx_code required only when configured)
     Portal-->>Holder: QR code / offer link
-    Holder->>Issuer: POST /token (pre-authorized_code + tx_code)
+    Holder->>Issuer: POST /token (pre-authorized_code + tx_code if required)
     Issuer-->>Holder: Access token
     Holder->>Issuer: POST /nonce
     Issuer-->>Holder: c_nonce
@@ -54,9 +55,8 @@ sequenceDiagram
 ### Issuance (OpenID4VCI, Pre-Authorized Code flow)
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET`/`POST` | `/credential-offer` | **None** | Creates a credential offer tied to a pre-authorized code session, with optional `tx_code` and custom claim values. |
-| `POST` | `/batch/offers` | **None** | Ingests CSV or JSON batch records, validates against YAML schema, creates pre-authorized sessions, and returns batch metadata with ZIP download link. |
-| `GET` | `/batch/download/:batchId` | None | Downloads the in-memory ZIP package containing `manifest.json`, `offers.csv`, and pre-rendered QR code PNGs. |
+| `GET`/`POST` | `/credential-offer` | **None** | Validates and binds a record to a pre-authorized code session, with optional `tx_code`. Submit custom `claims` in a JSON POST; otherwise the issuer looks up the supplied `studentId` in its records. |
+| `POST` | `/batch-issue` | **None** | Accepts raw CSV, multipart CSV upload, or JSON containing a CSV string (`csvText` or `csv`). Returns the ZIP directly, or JSON with row counts, errors, and `zipBase64` when requested with `?format=json` or `Accept: application/json`. |
 | `POST` | `/token` | Pre-authorized code (+ `tx_code`) | Exchanges `urn:ietf:params:oauth:grant-type:pre-authorized_code` for an access token. |
 | `POST` | `/nonce` | None | Returns a fresh `c_nonce` for the holder proof. |
 | `POST` | `/credential` | Bearer token | Verifies holder proof JWT and nonce, binds `cnf.jwk`, allocates status index JIT, and issues the SD-JWT VC. |
@@ -65,15 +65,17 @@ sequenceDiagram
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/status/:id` | None | Signed Token Status List JWT (`application/statuslist+jwt`) containing an RFC 1950 ZLIB-compressed bitstring. |
-| `POST` | `/status/revoke` or `/admin/revoke` | **None** | Marks a credential as revoked, targeting either numeric `index` or institutional `subjectId` / `studentId`. |
+| `POST` | `/admin/revoke` | **None** | Revokes one credential by numeric `idx` (alias `index`) or all issued credentials associated with a `studentId` (alias `student_id`). |
 | `GET` | `/admin/status/:idx` | **None** | Returns the revocation state for an index. |
-| `GET` | `/status/subject/:subjectId` | **None** | Returns the allocated index and revocation state for a student ID. |
+| `GET` | `/admin/status/student/:studentId` or `/admin/status?studentId=...` | **None** | Returns the allocated indices and revocation states for a student ID. |
+| `GET` | `/admin/registry` | **None** | Lists issued credential registry entries and their revocation states. |
 
 ### Interface and Documentation
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/single-issue` | Schema-driven interactive single credential form and QR generation. |
-| `GET`/`POST` | `/batch-issue` | Cohort CSV batch upload (10 MB request limit), schema pre-validation, and ZIP distribution package generator. |
+| `GET` | `/batch-issue` | Cohort CSV portal; use `?sample=csv` to download a schema-derived template. |
+| `GET` | `/revocation` | Console for looking up issued credentials and revoking by index or student ID. |
 | `GET` | `/style.css` | Dedicated shared stylesheet for issuer web interfaces. |
 | `GET` | `/docs` or `/swagger` | Swagger UI. |
 | `GET` | `/docs/openapi.json` | OpenAPI 3.0 document. |
@@ -89,17 +91,21 @@ Configured dynamically by `SCHEMA_PATH`:
 - **Schema-driven inputs**: Form dynamically renders appropriate controls (`string`, `number`, `boolean`, `date`, `object`, dynamic `array` tables) based on the YAML schema.
 - **Readable labels**: CamelCase property names become formatted labels (`gradeIn4.0` → `Grade In 4.0`).
 - **Disclosure badges**: Visual indicators showing `Always Disclosed` (in clear) or `Selectively Disclosable` (salted `_sd` digest).
+- **Record validation**: Custom claims must match the active schema, including required fields and value types. If the claims include `studentId`, it must match the request. The issuer rejects invalid records before creating an offer.
 - **Instant QR**: Generates scannable `openid-credential-offer://` QR codes for in-person testing.
 
 ### 2. Cohort Batch Portal (`/batch-issue`)
-- **CSV Ingestion**: Upload tabular spreadsheets with column headers matching schema paths (e.g. `studentId`, `papers.diploma.degreeName`), enforced with a 10 MB request size limit (`MAX_BATCH_REQUEST_SIZE_BYTES`) and stream-limiting protection against memory exhaustion.
+- **CSV Ingestion**: Upload tabular spreadsheets with column headers matching schema paths (e.g. `studentId`, `papers.diploma.degreeName`), enforced with a 10 MiB request size limit (`MAX_BATCH_REQUEST_SIZE_BYTES`) and stream-limiting protection against memory exhaustion.
 - **Pre-Validation**: Highlights schema discrepancies and type errors before session generation.
-- **ZIP Download**: Assembles an in-memory ZIP package (`batch-<id>.zip`) containing:
+- **ZIP Download**: Assembles an in-memory ZIP package (`graduation-batch-<timestamp>.zip`) containing:
   - `manifest.json`: Full batch metadata and deep links.
   - `offers.csv`: Tabular student-to-offer mapping for university distribution.
   - `qr-codes/<studentId>_offer.png`: Pre-rendered high-resolution QR codes.
 - **JIT Allocation Assurance**: Status list bits are not consumed until students claim their credentials, preventing orphaned bit allocations.
-- **Student ID Revocation**: Issuer administrators can revoke degrees by Student ID directly via the portal or API.
+
+### 3. Revocation Console (`/revocation`)
+
+Look up issued credentials by student ID or status-list index, inspect the registry, and revoke through the console or `POST /admin/revoke`. Use only fictional records for public demos: neither the console nor the registry API is authenticated.
 
 ---
 
@@ -117,13 +123,13 @@ Environment variables, validated with Zod:
 | `SIGNING_ALGORITHM` | `ES256`, `EdDSA` or `ES384` | `ES256` |
 | `KEY_ID` | Key identifier in the DID document | `key-1` |
 | `PORT` | HTTP listener port | `3000` |
-| `ISSUER_HOST` | Bind address | `0.0.0.0` |
-| `ISSUER_PRIVATE_KEY_JWK` | Private signing key as a JWK JSON string | **Ephemeral key, regenerated on every boot** |
+| `BIND_HOST` | Bind address | `127.0.0.1` |
+| `ISSUER_PRIVATE_KEY_JWK` | Private signing key as a JWK JSON string; required when `NODE_ENV=production` | Ephemeral key in development if omitted |
 | `STATUS_LIST_PATH` | File path for persisting Token Status List state across server restarts | *(in-memory if omitted)* |
 | `STATUS_LIST_TTL_SECONDS` | Token Status List cache duration in seconds (`ttl` claim and Cache-Control max-age). Set to `0` to disable caching (`no-cache, no-store`) | `300` |
 | `ENABLE_LEGACY_VC_FORMAT` | Flag controlling whether legacy `vc+sd-jwt` format is offered and issued (`true` or `false`) | `false` |
 
-> **Warning:** If `ISSUER_PRIVATE_KEY_JWK` is omitted, each restart generates a new key. The DID document changes and credentials issued earlier will no longer verify against it. Plain HTTP defaults are for local development only; wallets generally require a public HTTPS URL.
+> **Warning:** In development, if `ISSUER_PRIVATE_KEY_JWK` is omitted, each restart generates a new key. The DID document changes and credentials issued earlier will no longer verify against it. Plain HTTP defaults are for local development only; wallets generally require a public HTTPS URL.
 >
 > Use the keygen helper to generate a persistent private key:
 > ```bash
@@ -154,7 +160,7 @@ The tests exercise the implemented behavior. They are not an official OpenID con
 
 1. **In-memory defaults.** By default, sessions and `c_nonce` values are held in memory. The Token Status List is also in-memory unless `STATUS_LIST_PATH` is configured to persist bitstring state across server restarts.
 2. **Ephemeral signing key by default.** See the warning in Configuration. Set `ISSUER_PRIVATE_KEY_JWK` to keep the same key across restarts.
-3. **No authentication** on the issuer portal, `/credential-offer` (which accepts custom claims, and also via `GET`) and `/admin/*`. Anyone who can reach the service can mint offers with arbitrary claims or revoke credentials.
+3. **No authentication** on the issuer portal, `/credential-offer`, or `/admin/*`. Anyone who can reach the service can submit schema-valid claims in a JSON POST, generate offers, inspect registry entries, or revoke credentials.
 4. **Key storage.** Keys live in application memory or an environment variable. Production use needs an HSM (PKCS#11) or cloud KMS (AWS KMS, GCP Cloud KMS, Azure Key Vault).
 5. **Rate limiting and caching.** `/token`, `/credential` and `/nonce` need rate limiting; `/status/:id` cache duration is configurable via `STATUS_LIST_TTL_SECONDS` (defaults to 300 seconds; set to 0 for no-cache) and should be served behind a CDN with suitable cache invalidation.
 6. **Scope.** Only the Pre-Authorized Code flow is supported, so wallets that need other flows will fail against this issuer. Not HAIP-conformant.
