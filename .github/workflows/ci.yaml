@@ -4,11 +4,17 @@ on:
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - docs/**
+      - '**.md'
 
   push:
     branches:
       - main
-      
+    paths-ignore:
+      - docs/**
+      - '**.md'
+
   workflow_call:
 
 permissions:
